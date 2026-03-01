@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HoneyPaws Tracker 🍯</title>
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;700;900&display=swap" rel="stylesheet">
+    
+    <style>
+        :root { --pink: #ff85a2; --yellow: #ffd700; --dark: #1a1a1a; }
+        body { margin: 0; font-family: 'Be Vietnam Pro', sans-serif; height: 100vh; display: flex; flex-direction: column; background: #fff5f7; overflow: hidden; }
+
+        /* HEADER */
+        .status-bar { background: var(--dark); color: white; padding: 10px 15px; display: flex; justify-content: space-between; align-items: center; border-bottom: 3px solid var(--pink); z-index: 1000; }
+        .user-info { display: flex; align-items: center; gap: 10px; }
+        .avatar-box { width: 40px; height: 40px; border-radius: 50%; border: 2px solid var(--pink); background: white; overflow: hidden; position: relative; }
+        .avatar-box img { width: 100%; height: 100%; object-fit: cover; }
+        .online-dot { position: absolute; bottom: 0; right: 0; width: 10px; height: 10px; background: #2ecc71; border-radius: 50%; border: 2px solid var(--dark); }
+        .account-name { font-weight: 900; color: var(--pink); font-size: 14px; }
+
+        /* MAIN CONTENT */
+        .container { display: flex; flex: 1; padding: 10px; gap: 10px; overflow: hidden; flex-direction: column; }
+        #map { flex: 1.2; border-radius: 20px; border: 3px solid var(--dark); }
+        .panel { flex: 0.8; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+        @media (min-width: 768px) { .container { flex-direction: row; } .panel { width: 380px; flex: none; } }
+
+        .card { background: white; border-radius: 15px; padding: 15px; border: 2px solid #eee; box-shadow: 3px 3px 0 var(--pink); position: relative; }
+        .btn-main { background: var(--dark); color: white; padding: 12px; border-radius: 10px; border: none; font-weight: 800; width: 100%; cursor: pointer; }
+        
+        /* ROUTE INSTRUCTIONS */
+        #instructions { margin-top: 10px; padding: 10px; background: #fafafa; border-radius: 10px; font-size: 12px; max-height: 180px; overflow-y: auto; border: 1px dashed var(--pink); }
+        .step { padding: 6px 0; border-bottom: 1px solid #eee; display: flex; gap: 8px; align-items: flex-start; }
+        .step:last-child { border: none; }
+        .step-icon { color: var(--pink); font-weight: bold; min-width: 20px; }
+
+        #history-view { display: none; flex-direction: column; height: 100%; }
+        .hist-list { flex: 1; overflow-y: auto; background: white; border-radius: 15px; border: 2px solid var(--dark); }
+        .hist-item { padding: 10px; border-bottom: 1px solid #eee; font-size: 12px; cursor: pointer; }
+
+        .btn-pop { background: var(--pink); color: white; border: none; padding: 8px; border-radius: 6px; width: 100%; font-weight: bold; margin-top: 5px; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+    <div class="status-bar">
+        <div class="user-info">
+            <div class="avatar-box">
+                <img src="https://cdn-icons-png.flaticon.com/512/1998/1998627.png">
+                <div class="online-dot"></div>
+            </div>
+            <div>
+                <div class="account-name">USER</div>
+                <div id="temp-display" style="font-size: 10px; color: #aaa;">--°C ☀️</div>
+            </div>
+        </div>
+        <div style="text-align: right;">
+            <div id="clock" style="font-size: 18px; font-weight: 900; color: var(--yellow);">00:00</div>
+            <div style="font-size: 11px;">🔋 <span id="bat-val">--%</span></div>
+        </div>
+    </div>
+
+    <div class="container">
+        <div id="map"></div>
+        <div class="panel">
+            <div id="main-panel" style="display: flex; flex-direction: column; gap: 10px;">
+                <div class="card">
+                    <input type="text" id="dest-input" placeholder="Tìm địa chỉ hoặc tọa độ..." style="width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #ddd; margin-bottom: 8px; box-sizing: border-box;">
+                    <button class="btn-main" onclick="startNav()">TÌM ĐƯỜNG 🛵</button>
+                    
+                    <div id="route-summary" style="display:none; margin-top:10px; padding: 10px; background: var(--dark); color: white; border-radius: 8px;">
+                        <div id="dist-val" style="font-weight: 900; font-size: 15px; color: var(--yellow);"></div>
+                        <div id="addr-val" style="font-size: 10px; opacity: 0.8; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"></div>
+                    </div>
+
+                    <div id="instructions" style="display:none;">
+                        <div style="font-weight: 900; margin-bottom: 5px;">HƯỚNG DẪN CHI TIẾT:</div>
+                        <div id="steps-list"></div>
+                    </div>
+                </div>
+                
+                <div class="card" onclick="openHistory()" style="cursor:pointer; display: flex; justify-content: space-between; font-weight: bold;">
+                    <span>📜 Nhật ký di chuyển (15 ngày)</span> 🐾
+                </div>
+                
+                <button class="btn-main" style="background: var(--pink); font-size: 18px; height: 55px;" onclick="moveToUser()">ĐỊNH VỊ CỦA TÔI 📍</button>
+            </div>
+
+            <div id="history-view">
+                <div class="card" style="flex:1; display:flex; flex-direction:column; overflow:hidden; height: 100%;">
+                    <h4 style="margin:0 0 10px 0; text-align: center;">LỊCH SỬ VỊ TRÍ</h4>
+                    <div class="hist-list" id="hist-list"></div>
+                    <button class="btn-main" style="margin-top: 10px;" onclick="closeHistory()">QUAY LẠI</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        var map = L.map('map', { zoomControl: false }).setView([10.7626, 106.6602], 15);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+
+        var uMarker, cLat, cLon, dMarker, currentPolyline, lastSaved = 0;
+        var customIcon = L.divIcon({
+            className: 'div-icon',
+            html: `<div style="width:35px; height:35px; border-radius:50%; border:3px solid #ff85a2; background:white; overflow:hidden;"><img src="https://cdn-icons-png.flaticon.com/512/1998/1998627.png" style="width:100%; height:100%;"></div>`,
+            iconSize: [35, 35], iconAnchor: [17, 17]
+        });
+
+        // 1. CHỐNG RESET: Lấy vị trí từ Server ngay khi mở app
+        fetch('/get_last_location').then(r => r.json()).then(last => {
+            cLat = last.lat; cLon = last.lon;
+            uMarker = L.marker([cLat, cLon], {icon: customIcon}).addTo(map);
+            map.setView([cLat, cLon], 15);
+            fetchWeather();
+        });
+
+        // 2. THEO DÕI GPS VÀ LƯU 15 PHÚT/LẦN
+        navigator.geolocation.watchPosition(pos => {
+            cLat = pos.coords.latitude; cLon = pos.coords.longitude;
+            if (uMarker) uMarker.setLatLng([cLat, cLon]);
+            
+            let now = Date.now();
+            if (now - lastSaved > 900000) {
+                fetch('/save_location', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({lat: cLat, lon: cLon}) });
+                lastSaved = now;
+            }
+        }, null, { enableHighAccuracy: true });
+
+        // 3. TÍNH NĂNG: NHẤN BẢN ĐỒ HIỆN ĐỊA CHỈ
+        map.on('click', async function(e) {
+            const { lat, lng } = e.latlng;
+            const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}`);
+            const data = await res.json();
+            const address = data.display_name.split(',').slice(0, 3).join(',');
+
+            L.popup().setLatLng(e.latlng)
+                .setContent(`<div style="text-align:center; font-size:12px;">
+                    <b>📍 Địa điểm:</b><br>${address}<br>
+                    <button class="btn-pop" onclick="drawRoute(${lat}, ${lng}, '${address.replace(/'/g, "")}')">DẪN ĐƯỜNG ĐẾN ĐÂY</button>
+                </div>`)
+                .openOn(map);
+        });
+
+        // 4. TÍNH NĂNG: DẪN ĐƯỜNG CHI TIẾT (TURN-BY-TURN)
+        async function drawRoute(lat, lon, addrName = "") {
+            map.closePopup();
+            if (dMarker) map.removeLayer(dMarker);
+            if (currentPolyline) map.removeLayer(currentPolyline);
+            dMarker = L.marker([lat, lon]).addTo(map);
+
+            const url = `https://router.project-osrm.org/route/v1/driving/${cLon},${cLat};${lon},${lat}?overview=full&geometries=geojson&steps=true`;
+            
+            try {
+                const res = await fetch(url);
+                const data = await res.json();
+                const route = data.routes[0];
+                
+                // Vẽ đường màu hồng
+                const coords = route.geometry.coordinates.map(c => [c[1], c[0]]);
+                currentPolyline = L.polyline(coords, { color: '#ff85a2', weight: 6, opacity: 0.8 }).addTo(map);
+                
+                // Hiện tóm tắt
+                document.getElementById('route-summary').style.display = 'block';
+                document.getElementById('dist-val').innerText = `🛵 ${(route.distance / 1000).toFixed(2)} km - ~${Math.round(route.duration / 60)} phút`;
+                document.getElementById('addr-val').innerText = addrName || "Điểm đã chọn";
+
+                // Hiện các bước đi chi tiết
+                const stepsList = document.getElementById('steps-list');
+                document.getElementById('instructions').style.display = 'block';
+                stepsList.innerHTML = "";
+
+                route.legs[0].steps.forEach((step, idx) => {
+                    const stepEl = document.createElement('div');
+                    stepEl.className = 'step';
+                    let text = step.maneuver.type;
+                    if(text === "depart") text = "Bắt đầu đi";
+                    else if(text === "arrive") text = "Đã đến nơi!";
+                    else text = "Đi tiếp " + (step.name || "đường hiện tại");
+
+                    stepEl.innerHTML = `<span class="step-icon">${idx === 0 ? '🏁' : '➡️'}</span> <span>${text} (${Math.round(step.distance)}m)</span>`;
+                    stepsList.appendChild(stepEl);
+                });
+
+                map.fitBounds(currentPolyline.getBounds(), {padding: [30, 30]});
+            } catch (e) { alert("Không tìm thấy lộ trình!"); }
+        }
+
+        function startNav() {
+            let q = document.getElementById('dest-input').value;
+            fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${q}&limit=1`)
+            .then(r => r.json()).then(d => { if(d[0]) drawRoute(d[0].lat, d[0].lon, d[0].display_name); });
+        }
+
+        // 5. QUẢN LÝ LỊCH SỬ
+        function openHistory() {
+            document.getElementById('main-panel').style.display = 'none';
+            document.getElementById('history-view').style.display = 'flex';
+            fetch('/get_history').then(r => r.json()).then(data => {
+                document.getElementById('hist-list').innerHTML = data.reverse().map(i => `
+                    <div class="hist-item" onclick="map.flyTo([${i.lat}, ${i.lon}], 17)">
+                        <b>🕒 ${i.time}</b><br>Tọa độ: ${i.lat.toFixed(4)}, ${i.lon.toFixed(4)}
+                    </div>`).join('');
+            });
+        }
+        function closeHistory() { document.getElementById('history-view').style.display = 'none'; document.getElementById('main-panel').style.display = 'flex'; }
+        
+        // 6. TIỆN ÍCH
+        setInterval(() => { document.getElementById('clock').innerText = new Date().toLocaleTimeString('vi-VN', {hour:'2-digit', minute:'2-digit'}); }, 1000);
+        if (navigator.getBattery) navigator.getBattery().then(b => {
+            const up = () => document.getElementById('bat-val').innerText = Math.round(b.level * 100) + "%";
+            up(); b.onlevelchange = up;
+        });
+        async function fetchWeather() {
+            if(!cLat) return;
+            const res = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${cLat}&longitude=${cLon}&current_weather=true`);
+            const d = await res.json();
+            document.getElementById('temp-display').innerText = `${Math.round(d.current_weather.temperature)}°C ☀️`;
+        }
+        function moveToUser() { if(cLat) map.flyTo([cLat, cLon], 17); }
+    </script>
+</body>
+</html>
